@@ -1,0 +1,230 @@
+<!-- ... existing code ... -->
+      // Built-in Realtime Cloud Relay endpoints (error-free & CORS-safe for GitHub Pages)
+      const CLOUD_STATE_KEY = 'hanuman_dhaba_gh_live_v6';
+      const CLOUD_KV_BASE = 'https://keyvalue.immanuel.co/api/KeyVal';
+
+      const TABLES = [
+// ... existing code ... -->
+      // Built-in Realtime Cloud State
+      let builtInCloudConnected = false;
+      let cloudPollTimer = null;
+      let cloudSyncInFlight = false;
+
+      function getCloudChannelName() {
+        const originPart = `${window.location.hostname || 'local'}_${window.location.pathname || 'root'}`
+          .replace(/[^a-zA-Z0-9_-]/g, '_')
+          .slice(-48);
+        return `${CLOUD_STATE_KEY}_${originPart}`;
+      }
+
+      function getCloudGetUrl() {
+        return `${CLOUD_KV_BASE}/getValue/${encodeURIComponent(getCloudChannelName())}`;
+      }
+
+      function getCloudUpdateUrl(payloadStr) {
+        return `${CLOUD_KV_BASE}/updateValue/${encodeURIComponent(getCloudChannelName())}/${encodeURIComponent(payloadStr)}`;
+      }
+
+      function loadSavedFirebaseConfig() {
+// ... existing code ... -->
+      function updateSyncStatusBadge() {
+        const headerBadge = document.getElementById('header-sync-status');
+        const fbBadge = document.getElementById('fb-connection-badge');
+        if (headerBadge) {
+          if (fbConnected) {
+            headerBadge.textContent = 'Live Sync \u2022 Firebase Cloud';
+          } else if (builtInCloudConnected) {
+            headerBadge.textContent = 'Live Sync \u2022 Cloud Live';
+          } else {
+            headerBadge.textContent = 'Live Sync \u2022 Instant Local + Cloud';
+          }
+        }
+        if (fbBadge) {
+          fbBadge.textContent = fbConnected
+            ? 'Status: Custom Firebase Connected'
+            : builtInCloudConnected
+              ? 'Status: GitHub Cloud Sync Active'
+              : 'Status: Instant Local + Cloud Ready';
+        }
+      }
+
+      function mergeRemoteState(remoteData) {
+// ... existing code ... -->
+      async function fetchCloudSnapshot() {
+        if (fbConnected || cloudSyncInFlight) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        cloudSyncInFlight = true;
+        try {
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timeoutId = controller ? setTimeout(() => controller.abort(), 3500) : null;
+          const res = await fetch(getCloudGetUrl(), {
+            method: 'GET',
+            cache: 'no-store',
+            signal: controller ? controller.signal : undefined
+          });
+          if (timeoutId) clearTimeout(timeoutId);
+
+          if (res.ok) {
+            let rawText = await res.text();
+            rawText = String(rawText || '').trim();
+            if (rawText.startsWith('"') && rawText.endsWith('"')) {
+              try {
+                rawText = JSON.parse(rawText);
+              } catch (unquoteErr) {
+                // Keep raw text if not double-encoded JSON string
+              }
+            }
+            if (rawText && rawText.startsWith('{')) {
+              const parsed = JSON.parse(rawText);
+              if (parsed && Array.isArray(parsed.orders)) {
+                builtInCloudConnected = true;
+                updateSyncStatusBadge();
+                mergeRemoteState(parsed);
+              }
+            }
+          }
+        } catch (err) {
+          // Silent network fallback so GitHub Pages never logs unhandled errors
+        } finally {
+          cloudSyncInFlight = false;
+        }
+      }
+
+      async function broadcastCloudSnapshot() {
+        if (fbConnected) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        appState.updatedAt = Date.now();
+        const serialized = JSON.stringify(appState);
+
+        try {
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timeoutId = controller ? setTimeout(() => controller.abort(), 3500) : null;
+          const res = await fetch(getCloudUpdateUrl(serialized), {
+            method: 'POST',
+            signal: controller ? controller.signal : undefined
+          });
+          if (timeoutId) clearTimeout(timeoutId);
+          if (res.ok) {
+            builtInCloudConnected = true;
+            updateSyncStatusBadge();
+          }
+        } catch (err) {
+          // Silent fallback to local + BroadcastChannel sync
+        }
+      }
+
+      function startBuiltInCloudSync() {
+        fetchCloudSnapshot();
+
+        if (cloudPollTimer) {
+          clearInterval(cloudPollTimer);
+        }
+        cloudPollTimer = setInterval(() => {
+          fetchCloudSnapshot();
+        }, 3000);
+      }
+
+      function cleanupFirebaseListeners() {
+// ... existing code ... -->
+      async function pushStateToCloud() {
+        appState.updatedAt = Date.now();
+        if (fbConnected && fbDbInstance) {
+          try {
+            const [, dbMod] = await fbModulePromise;
+            await dbMod.set(dbMod.ref(fbDbInstance, 'hanuman_dhaba'), {
+              menu: appState.menu,
+              orders: appState.orders,
+              reviews: appState.reviews,
+              orderCounter: appState.orderCounter,
+              updatedAt: appState.updatedAt
+            });
+            return;
+          } catch (err) {
+            console.warn('Firebase push warning:', err);
+          }
+        }
+        await broadcastCloudSnapshot();
+      }
+
+      function escapeHtml(str) {
+// ... existing code ... -->
+      function saveStateToStorage(shouldRender = true) {
+        appState.updatedAt = Date.now();
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+          if (syncChannel) {
+            syncChannel.postMessage({ ts: appState.updatedAt });
+          }
+        } catch (err) {
+          console.warn('Storage write warning:', err);
+        }
+        pushStateToCloud();
+        if (shouldRender) {
+          renderAll();
+        }
+      }
+
+      function handleExternalSync() {
+// ... existing code ... -->
+        appState.orders.unshift(newOrder);
+        uiState.cart = {};
+        document.getElementById('order-notes').value = '';
+        saveStateToStorage(true);
+
+        showToast(`Order ${newOrder.id} sent for Table ${tbl.id} (${tbl.name})! GST Bill ready.`, 'emerald');
+        openBillModal(newOrder.id);
+      }
+
+      function renderCustomerPublicReviews() {
+// ... existing code ... -->
+          document.getElementById('review-guest-name').value = '';
+          document.getElementById('review-comment').value = '';
+          closeReviewModal();
+          saveStateToStorage(true);
+          showToast('Dhanyavaad! Your blessing & review has been posted.', 'emerald');
+        });
+
+        document.getElementById('add-dish-form').addEventListener('submit', (e) => {
+// ... existing code ... -->
+          e.target.reset();
+          saveStateToStorage(true);
+          showToast(`"${name}" added to the live customer menu!`, 'emerald');
+        });
+
+        document.getElementById('toggle-sound-btn').addEventListener('click', (e) => {
+// ... existing code ... -->
+          const advBtn = e.target.closest('[data-advance-order]');
+          if (advBtn) {
+            const ordId = advBtn.dataset.advanceOrder;
+            const nextStatus = advBtn.dataset.nextStatus;
+            const order = appState.orders.find(o => o.id === ordId);
+            if (order) {
+              order.status = nextStatus;
+              saveStateToStorage(true);
+              showToast(`Order ${ordId} updated to ${nextStatus.toUpperCase()}`, 'emerald');
+            }
+            return;
+          }
+
+          const toggleDishBtn = e.target.closest('[data-toggle-dish]');
+          if (toggleDishBtn) {
+            const dish = appState.menu.find(d => d.id === toggleDishBtn.dataset.toggleDish);
+            if (dish) {
+              dish.available = !dish.available;
+              saveStateToStorage(true);
+              showToast(`${dish.available ? 'Marked In Stock' : 'Marked Sold Out'}: ${dish.name}`, 'orange');
+            }
+            return;
+          }
+
+          const delDishBtn = e.target.closest('[data-delete-dish]');
+          if (delDishBtn) {
+            const id = delDishBtn.dataset.deleteDish;
+            appState.menu = appState.menu.filter(d => d.id !== id);
+            saveStateToStorage(true);
+            showToast('Dish removed from menu.', 'orange');
+            return;
+          }
+
+          const simBtn = e.target.closest('[data-simulate-scan]');
+// ... existing code ... -->
